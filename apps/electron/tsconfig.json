@@ -3,9 +3,14 @@
   "compilerOptions": {
     "module": "CommonJS",
     "moduleResolution": "Node",
+    "esModuleInterop": true,
     "verbatimModuleSyntax": false,
     "allowImportingTsExtensions": false,
-    "types": ["node"]
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "bun:sqlite": ["./src/sqlite-compat.ts"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

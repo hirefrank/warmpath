@@ -9,11 +9,77 @@
 
 import BetterSqlite3 from "better-sqlite3";
 
+export interface DatabaseOptions {
+  create?: boolean;
+  strict?: boolean;
+}
+
+/** Prefixes that introduce a named parameter in SQL. */
+const NAMED_PARAMETER_PREFIXES = /^[$@:]/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * better-sqlite3 throws a TypeError when binding booleans or undefined,
+ * while bun:sqlite coerces them to 1/0 and NULL respectively.
+ */
+function normalizeBindValue(value: unknown): unknown {
+  if (typeof value === "boolean") {
+    return value ? 1 : 0;
+  }
+  if (value === undefined) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * better-sqlite3 matches named parameters by their bare names (it strips the
+ * leading $/:/@ when indexing them, so prefixed keys throw a RangeError for a
+ * "Missing named parameter"). bun:sqlite accepts both prefixed and bare keys
+ * in loose mode, and requires keys exactly as written in SQL (prefixed) in
+ * strict mode. Stripping the prefix from each key satisfies better-sqlite3
+ * in either mode.
+ */
+function normalizeBindParameters(args: unknown[]): unknown[] {
+  return args.map((arg) => {
+    if (!isPlainObject(arg)) {
+      return normalizeBindValue(arg);
+    }
+    const normalized: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(arg)) {
+      const bareKey = NAMED_PARAMETER_PREFIXES.test(key) ? key.slice(1) : key;
+      normalized[bareKey] = normalizeBindValue(value);
+    }
+    return normalized;
+  });
+}
+
+/** Shape of the transaction function returned by bun:sqlite and this shim. */
+export interface TransactionFunction<A extends unknown[], T> {
+  (...args: A): T;
+  deferred: (...args: A) => T;
+  immediate: (...args: A) => T;
+  exclusive: (...args: A) => T;
+}
+
 export class Database {
   private db: BetterSqlite3.Database;
 
-  constructor(path: string, _options?: { create?: boolean; strict?: boolean }) {
-    this.db = new BetterSqlite3(path);
+  constructor(path: string, options?: DatabaseOptions) {
+    // bun:sqlite creates missing database files by default; with
+    // `create: false` it only opens existing files, which maps to
+    // better-sqlite3's `fileMustExist`.
+    this.db =
+      options?.create === false
+        ? new BetterSqlite3(path, { fileMustExist: true })
+        : new BetterSqlite3(path);
   }
 
   exec(sql: string): void {
@@ -38,18 +104,29 @@ export class Database {
     const stmt = this.db.prepare(sql);
     return {
       run: (...args: P) => {
-        return stmt.run(...(args as unknown[]));
+        return stmt.run(...normalizeBindParameters(args));
       },
       get: (...args: P) => {
-        return (stmt.get(...(args as unknown[])) as T | undefined) ?? null;
+        const row = stmt.get(...normalizeBindParameters(args)) as
+          | T
+          | undefined;
+        return row ?? null;
       },
       all: (...args: P) => {
-        return stmt.all(...(args as unknown[])) as T[];
+        return stmt.all(...normalizeBindParameters(args)) as T[];
       },
     };
   }
 
-  transaction<F extends (...args: unknown[]) => unknown>(fn: F): F {
-    return this.db.transaction(fn) as unknown as F;
+  /**
+   * Matches bun:sqlite's `database.transaction(fn)`: returns a function that
+   * runs `fn` inside a transaction, with deferred/immediate/exclusive
+   * variants. better-sqlite3 provides the same shape natively.
+   */
+  transaction<A extends unknown[], T>(
+    fn: (...args: A) => T
+  ): TransactionFunction<A, T> {
+    const transaction = this.db.transaction(fn);
+    return transaction as unknown as TransactionFunction<A, T>;
   }
 }

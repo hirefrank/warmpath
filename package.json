@@ -15,7 +15,7 @@
     "typecheck:server": "bun run --cwd apps/server typecheck",
     "typecheck:client": "bun run --cwd apps/client typecheck",
     "test:server": "bun run --cwd apps/server test",
-    "electron:dev": "bun run build:client && node apps/electron/scripts/build.mjs && npx --prefix apps/electron electron apps/electron/dist/main.js",
+    "electron:dev": "bun run build:client && cd apps/electron && npm run dev",
     "electron:build": "bun run build:client && cd apps/electron && npm run build",
     "electron:build:mac": "bun run build:client && cd apps/electron && npm run build:mac",
     "electron:build:win": "bun run build:client && cd apps/electron && npm run build:win",

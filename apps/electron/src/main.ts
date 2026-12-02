@@ -1,11 +1,26 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, shell } from "electron";
 import path from "node:path";
-import { startServer } from "./server";
+import { ServerHandle, startServer } from "./server";
 
 let mainWindow: BrowserWindow | null = null;
-let serverPort: number | null = null;
+let serverHandle: ServerHandle | null = null;
+
+/** Opens external links in the user's default browser, never in Electron. */
+function openExternal(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+    void shell.openExternal(parsed.toString());
+  }
+}
 
 function createWindow(port: number): void {
+  const localOrigin = `http://127.0.0.1:${port}`;
+
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -14,10 +29,26 @@ function createWindow(port: number): void {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
-  mainWindow.loadURL(`http://127.0.0.1:${port}`);
+  // Keep the window on the local app; hand external links (job postings,
+  // outreach URLs, etc.) to the OS browser.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url === localOrigin || url.startsWith(`${localOrigin}/`)) {
+      return;
+    }
+    event.preventDefault();
+    openExternal(url);
+  });
+
+  mainWindow.loadURL(localOrigin);
 
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -50,8 +81,8 @@ if (!gotTheLock) {
         ? path.join(process.resourcesPath, "client")
         : path.resolve(__dirname, "../../client/dist");
 
-      serverPort = await startServer(clientDistDir, 0);
-      createWindow(serverPort);
+      serverHandle = await startServer(clientDistDir, 0);
+      createWindow(serverHandle.port);
     })
     .catch((err) => {
       console.error("Failed to start WarmPath:", err);
@@ -64,9 +95,16 @@ if (!gotTheLock) {
     }
   });
 
+  // Close the HTTP listener and the database connection cleanly so WAL
+  // files are checkpointed and nothing is left holding locks.
+  app.on("will-quit", () => {
+    serverHandle?.close();
+    serverHandle = null;
+  });
+
   app.on("activate", () => {
-    if (mainWindow === null && serverPort !== null) {
-      createWindow(serverPort);
+    if (mainWindow === null && serverHandle !== null) {
+      createWindow(serverHandle.port);
     }
   });
 }
