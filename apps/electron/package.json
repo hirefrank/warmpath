@@ -4,6 +4,7 @@
   "private": true,
   "main": "dist/main.js",
   "scripts": {
+    "postinstall": "electron-builder install-app-deps",
     "dev": "node scripts/build.mjs && electron dist/main.js",
     "build": "node scripts/build.mjs && electron-builder",
     "build:mac": "node scripts/build.mjs && electron-builder --mac",

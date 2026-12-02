@@ -26,7 +26,10 @@ const MIME_TYPES: Record<string, string> = {
  * Start the Hono server under Node.js with static file serving for the
  * pre-built React client.
  */
-export function startServer(clientDistDir: string, port: number): void {
+export function startServer(
+  clientDistDir: string,
+  port = 0
+): Promise<number> {
   getDatabase();
 
   const clientIndexPath = path.join(clientDistDir, "index.html");
@@ -72,6 +75,19 @@ export function startServer(clientDistDir: string, port: number): void {
     });
   });
 
-  serve({ fetch: app.fetch, port });
-  console.log(`WarmPath server running at http://localhost:${port}`);
+  return new Promise<number>((resolve, reject) => {
+    const server = serve(
+      { fetch: app.fetch, port, hostname: "127.0.0.1" },
+      (info) => {
+        console.log(
+          `WarmPath server running at http://127.0.0.1:${info.port}`
+        );
+        resolve(info.port);
+      }
+    );
+
+    server.on("error", (err) => {
+      reject(err);
+    });
+  });
 }

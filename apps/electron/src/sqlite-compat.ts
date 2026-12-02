@@ -30,11 +30,15 @@ export class Database {
    */
   query<T = unknown, P extends unknown[] = unknown[]>(
     sql: string
-  ): { run: (...args: P) => void; get: (...args: P) => T | null; all: (...args: P) => T[] } {
+  ): {
+    run: (...args: P) => BetterSqlite3.RunResult;
+    get: (...args: P) => T | null;
+    all: (...args: P) => T[];
+  } {
     const stmt = this.db.prepare(sql);
     return {
       run: (...args: P) => {
-        stmt.run(...(args as unknown[]));
+        return stmt.run(...(args as unknown[]));
       },
       get: (...args: P) => {
         return (stmt.get(...(args as unknown[])) as T | undefined) ?? null;
